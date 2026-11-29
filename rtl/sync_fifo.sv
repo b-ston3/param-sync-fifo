@@ -14,7 +14,7 @@ module sync_fifo #(
 
     //read interface
     input  logic                  r_en,    //read enable
-    input  logic [DATA_WIDTH-1:0] r_data,  //read data
+    output  logic [DATA_WIDTH-1:0] r_data,  //read data
     output logic                  empty
 );
   if (FIFO_DEPTH < 2 || (FIFO_DEPTH & (FIFO_DEPTH - 1)) != 0) begin : gen_depth_check
@@ -30,4 +30,30 @@ module sync_fifo #(
   logic [DATA_WIDTH-1:0] mem[0:FIFO_DEPTH-1];
   logic [ADDR_WIDTH:0] w_ptr;  //write pointer
   logic [ADDR_WIDTH:0] r_ptr;  //read pointer
+
+  always_ff @( posedge clk ) begin : write_operation
+    if (!rst_n) begin
+      w_ptr <= 0;
+    end else begin
+      if (w_en && !full) begin
+        mem[w_ptr[ADDR_WIDTH - 1:0]] <= w_data;
+        w_ptr <= w_ptr + 1;
+      end
+    end
+  end
+
+  always_ff @( posedge clk ) begin : read_operation
+    if (!rst_n) begin
+      r_ptr <= 0;
+    end else begin
+      if (r_en && !empty) begin
+        r_data <= mem[r_ptr[ADDR_WIDTH - 1:0]];
+        r_ptr <= r_ptr + 1;
+      end
+    end
+  end
+
+  assign empty = (w_ptr == r_ptr);
+  assign full = ((w_ptr[ADDR_WIDTH] != r_ptr[ADDR_WIDTH]) &&
+                (w_ptr[ADDR_WIDTH - 1:0] == r_ptr[ADDR_WIDTH - 1:0]));
 endmodule
