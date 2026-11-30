@@ -5,7 +5,7 @@ module sync_fifo #(
     parameter FIFO_DEPTH = 16
 ) (
     input logic clk,
-    input logic rst_n, //synchroniz active-low reset
+    input logic rst_n, // Synchronous active-low reset
 
     //write interface
     input  logic                    w_en,    //write enable
@@ -14,7 +14,7 @@ module sync_fifo #(
 
     //read interface
     input  logic                  r_en,    //read enable
-    output logic [DATA_WIDTH-1:0] r_data,  //read data
+    output logic [DATA_WIDTH-1:0] r_data,  // Holds unless read accepted; not reset, valid after a read
     output logic                  empty
 );
   if (FIFO_DEPTH < 2 || (FIFO_DEPTH & (FIFO_DEPTH - 1)) != 0) begin : gen_depth_check
