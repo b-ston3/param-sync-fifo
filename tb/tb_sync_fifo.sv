@@ -105,10 +105,21 @@ module tb_sync_fifo #(
     end
   endtask
 
+  task automatic clear_mem_for_waveform;
+    for (int i = 0; i < FIFO_DEPTH; i++) begin
+      dut.mem[i] = '0;
+    end
+  endtask
+
+
+
   initial begin : run_tests
     logic [ADDR_WIDTH:0] saved_w_ptr;
     logic [ADDR_WIDTH:0] saved_r_ptr;
     int half_depth;
+    logic read_accepted;
+    logic [DATA_WIDTH-1:0] queue_mem[$:FIFO_DEPTH-1];
+    logic [DATA_WIDTH-1:0] expected_r_data;
 
     $dumpfile("fifo.vcd");
     $dumpvars(0, tb_sync_fifo);
@@ -185,7 +196,50 @@ module tb_sync_fifo #(
     end
     check_flags(1'b1, 1'b0, "simultaneous R/W drain");
 
-    $display("TESTS 1-7 PASSED");
+    // Test 8: randomized writes/reads checked against a queue.
+    reset_fifo();
+    clear_mem_for_waveform();
+    queue_mem.delete();
+    repeat (1000) begin
+      @(negedge clk);
+      if (std::randomize(w_en, r_en, w_data) == 0) begin
+        $fatal(1, "FAIL: could not randomize w_en, r_en, w_data");
+      end
+
+      read_accepted = r_en && (queue_mem.size() != 0);
+      case ({
+        (queue_mem.size() != 0), r_en, w_en
+      })
+        3'b001, 3'b011: begin
+          queue_mem.push_back(w_data);
+        end
+        3'b101: begin
+          if (queue_mem.size() < FIFO_DEPTH) begin
+            queue_mem.push_back(w_data);
+          end
+        end
+        3'b110: begin
+          expected_r_data = queue_mem.pop_front();
+        end
+        3'b111: begin
+          if (queue_mem.size() < FIFO_DEPTH) begin
+            queue_mem.push_back(w_data);
+          end
+          expected_r_data = queue_mem.pop_front();
+        end
+        default: begin
+        end
+      endcase
+
+      @(posedge clk);
+      #1;
+      if (read_accepted && r_data !== expected_r_data) begin
+        $fatal(1, "FAIL [random W/R]: expected data=0x%0h, got 0x%0h", expected_r_data, r_data);
+      end
+      check_flags((queue_mem.size() == 0), (queue_mem.size() == FIFO_DEPTH), "random W/R");
+    end
+
+    $display("TESTS 1-8 PASSED");
     $finish;
   end
 endmodule
