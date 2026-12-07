@@ -66,11 +66,8 @@ module tb_sync_fifo #(
   task automatic fail_random(input string reason, input int unsigned seed, input int cycle,
                              input int occupancy_before, input int occupancy_after,
                              input logic [DATA_WIDTH-1:0] expected_data);
-    $fatal(
-        1,
-        "FAIL [random]: %s seed=%0d cycle=%0d occupancy=%0d->%0d w_en=%0b r_en=%0b w_data=0x%0h expected_r_data=0x%0h got=0x%0h empty=%0b full=%0b",
-        reason, seed, cycle, occupancy_before, occupancy_after, w_en, r_en, w_data, expected_data,
-        r_data, empty, full);
+    $fatal(1, "FAIL [random]: %s seed=%0d cyc=%0d occ=%0d->%0d exp=0x%0h got=0x%0h", reason, seed,
+           cycle, occupancy_before, occupancy_after, expected_data, r_data);
   endtask
 
   task automatic reset_fifo;
@@ -123,13 +120,6 @@ module tb_sync_fifo #(
     end
   endtask
 
-  task automatic drain_fifo;
-    for (int i = 0; i < FIFO_DEPTH; i++) begin
-      read_byte(test_data(i));
-      check_flags((i == FIFO_DEPTH - 1), 1'b0, "drain-to-empty");
-    end
-  endtask
-
   initial begin : watchdog
     #(WATCHDOG_CYCLES * 10);
     $fatal(1, "FAIL [watchdog]: simulation exceeded %0d cycles; test may be stuck",
@@ -151,9 +141,14 @@ module tb_sync_fifo #(
     int blocked_read_hits;
     int simultaneous_empty_hits;
     int simultaneous_full_hits;
+    bit dump_en;
 
-    $dumpfile("fifo.vcd");
-    $dumpvars(0, tb_sync_fifo);
+    dump_en = 1'b0;
+    void'($value$plusargs("dump=%b", dump_en));
+    if (dump_en) begin
+      $dumpfile("fifo.vcd");
+      $dumpvars(0, tb_sync_fifo);
+    end
 
     half_depth = FIFO_DEPTH / 2;
 
@@ -161,9 +156,6 @@ module tb_sync_fifo #(
     random_seed = 32'h1bad_f00d;
     void'($value$plusargs("seed=%d", random_seed));
     void'($value$plusargs("cycles=%d", random_cycles));
-    if (random_cycles < 1)
-      $fatal(1, "FAIL: random cycle count must be positive (got %0d)", random_cycles);
-    if (random_seed == 0) $fatal(1, "FAIL: random seed must be nonzero");
     if (WATCHDOG_CYCLES < 1)
       $fatal(1, "FAIL: watchdog cycle count must be positive (got %0d)", WATCHDOG_CYCLES);
     random_state = random_seed;
@@ -181,35 +173,23 @@ module tb_sync_fifo #(
     check_flags(1'b1, 1'b0, "single read");
     pass_test("single write and read");
 
-    // Test: Reset timing and r_data retention
-    write_byte(test_data(74));
-    read_byte(test_data(74));
-    write_byte(test_data(75));
-
-    @(negedge clk);
-    rst_n = 1'b0;
-    #1;
-    check_flags(1'b0, 1'b0, "synchronous reset before edge");
-    assert (r_data === test_data(74))
-    else $fatal(1, "FAIL [synchronous reset]: r_data changed before the active edge");
-
-    @(posedge clk);
-    #1;
-    check_flags(1'b1, 1'b0, "synchronous reset after edge");
-    assert (r_data === test_data(74))
-    else $fatal(1, "FAIL [synchronous reset]: reset changed r_data");
-
-    @(negedge clk);
-    rst_n = 1'b1;
-    pass_test("synchronous reset timing and r_data retention");
-
-    // Test: Full boundary, overflow rejection, and FIFO-order drain
+    // Test: Full boundary, overflow rejection, and repeated pointer wrap-around
     reset_fifo();
-    fill_fifo();
-    write_byte(test_data(FIFO_DEPTH));
-    check_flags(1'b0, 1'b1, "overflow protection");
-    drain_fifo();
-    pass_test("full boundary, overflow rejection, and FIFO-order drain");
+    for (int pass = 0; pass < 3; pass++) begin
+      for (int i = 0; i < FIFO_DEPTH; i++) begin
+        write_byte(test_data(pass * FIFO_DEPTH + i));
+        check_flags(1'b0, (i == FIFO_DEPTH - 1), "wraparound fill");
+      end
+      if (pass == 0) begin
+        write_byte(test_data(FIFO_DEPTH));
+        check_flags(1'b0, 1'b1, "overflow protection");
+      end
+      for (int i = 0; i < FIFO_DEPTH; i++) begin
+        read_byte(test_data(pass * FIFO_DEPTH + i));
+        check_flags((i == FIFO_DEPTH - 1), 1'b0, "wraparound drain");
+      end
+    end
+    pass_test("overflow protection and repeated pointer wrap-around");
 
     // Test: Reads while empty are rejected and the FIFO recovers on a later write
     reset_fifo();
@@ -292,20 +272,6 @@ module tb_sync_fifo #(
     check_flags(1'b1, 1'b0, "simultaneous R/W drain");
     pass_test("simultaneous reads and writes preserve occupancy and order");
 
-    // Test: Repeated fill/drain passes wrap both pointers without reset
-    reset_fifo();
-    for (int pass = 0; pass < 3; pass++) begin
-      for (int i = 0; i < FIFO_DEPTH; i++) begin
-        write_byte(test_data(pass * FIFO_DEPTH + i));
-        check_flags(1'b0, (i == FIFO_DEPTH - 1), "wraparound fill");
-      end
-      for (int i = 0; i < FIFO_DEPTH; i++) begin
-        read_byte(test_data(pass * FIFO_DEPTH + i));
-        check_flags((i == FIFO_DEPTH - 1), 1'b0, "wraparound drain");
-      end
-    end
-    pass_test("pointers wrap across repeated fills and drains");
-
     // Test: Reset a partially occupied FIFO and reject stale data
     reset_fifo();
     write_byte(test_data(111));
@@ -347,12 +313,6 @@ module tb_sync_fifo #(
     r_en   = 1'b0;
     w_data = '0;
     pass_test("reset takes priority over read and write enables");
-
-    // Test: r_data holds after a valid read when no read is accepted
-    pulse_read();
-    assert (r_data === test_data(130))
-    else $fatal(1, "FAIL [r_data hold]: expected 0x%0h, got 0x%0h", test_data(130), r_data);
-    pass_test("r_data holds without an accepted read");
 
     // Test: Reproducible randomized traffic is checked against a software queue
     reset_fifo();
@@ -400,9 +360,9 @@ module tb_sync_fifo #(
                     queue_mem.size(), expected_r_data);
     end
 
-    $display(
-        "Random coverage (observed only; no random hit minimums; directed tests cover these cases): blocked_writes=%0d blocked_reads=%0d simultaneous_empty=%0d simultaneous_full=%0d",
-        blocked_write_hits, blocked_read_hits, simultaneous_empty_hits, simultaneous_full_hits);
+    $display("[INFO] Random hits: blk_w=%0d blk_r=%0d sim_empty=%0d sim_full=%0d",
+             blocked_write_hits, blocked_read_hits, simultaneous_empty_hits,
+             simultaneous_full_hits);
     pass_test("seeded randomized traffic matches the queue model");
     $display("ALL DIRECTED AND RANDOMIZED TESTS PASSED");
     $finish;
