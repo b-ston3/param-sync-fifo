@@ -1,1 +1,6 @@
-param_sync_fifo_sv.yml
+build/
+*.vcd
+*.fst
+*.vvp
+param_sync_fifo*.yml
+.teroshdl/
