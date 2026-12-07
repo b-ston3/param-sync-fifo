@@ -1,0 +1,47 @@
+name: RTL Verification & Synthesis
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Lint, Synth & Regression
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Verilator, Icarus Verilog & Yosys
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            verilator \
+            iverilog \
+            yosys \
+            jq \
+            curl \
+            ca-certificates
+
+      - name: Install Verible Linter
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/chipsalliance/verible/releases?per_page=1" \
+            | jq -r '.[0].assets[] | select(.name | test("linux-static-x86_64\\.tar\\.gz$")) | .browser_download_url')
+          curl -fsSL "$URL" \
+            | sudo tar -xz --strip-components=2 -C /usr/local/bin --wildcards '*/bin/*'
+          verible-verilog-lint --version
+
+      - name: RTL & Testbench Lint
+        run: make lint
+
+      - name: Synthesis Check
+        run: make synth
+
+      - name: Multi-Config Simulation Regression
+        run: make test
