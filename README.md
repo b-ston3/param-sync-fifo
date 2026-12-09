@@ -114,6 +114,7 @@ The random test also accepts `+seed=<decimal>` and `+cycles=<count>` when invoki
 ├── rtl/sync_fifo.sv              # FIFO implementation
 ├── tb/tb_sync_fifo.sv            # Directed and randomized testbench
 ├── Makefile                      # Lint, synthesis-check, simulation, and waveform targets
+├── LICENSE
 └── README.md
 ```
 
