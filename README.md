@@ -1,6 +1,7 @@
 # Parameterizable Synchronous FIFO
 
 ![RTL verification and synthesis checks](https://github.com/b-ston3/param-sync-fifo/actions/workflows/verify.yml/badge.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 A single-clock, synchronous FIFO written in synthesizable SystemVerilog. The project includes configurable RTL, a self-checking testbench with directed and seeded-random traffic, lint and synthesis checks, and CI regressions using Verilator and Icarus Verilog.
 
@@ -119,3 +120,7 @@ The random test also accepts `+seed=<decimal>` and `+cycles=<count>` when invoki
 ## Scope and next steps
 
 The project is complete as a portable RTL and simulation exercise, with regression checks across multiple parameter configurations and two simulators. It is not yet a device-qualified FPGA implementation. Useful next steps for a board-specific project would be target-vendor synthesis and resource reports, timing constraints and timing analysis, and on-board validation.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
